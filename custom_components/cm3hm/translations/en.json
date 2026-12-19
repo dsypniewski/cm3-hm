@@ -1,0 +1,68 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Step on the scale so it starts advertising, then pick it.",
+        "data": { "address": "Scale" }
+      },
+      "profile": {
+        "title": "Your profile",
+        "description": "Body composition is calculated from weight, impedance and this profile, using the same algorithm as the scale vendor's app. Leave the fields empty for weight only. Min/max weight make this entry ignore other people who use the scale.",
+        "data": {
+          "height": "Height",
+          "birthdate": "Date of birth",
+          "sex": "Sex",
+          "min_weight": "Accept weights from",
+          "max_weight": "Accept weights up to"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This scale is already set up.",
+      "no_devices_found": "No CM3-HM found. Step on the scale (it only advertises while it is on) and try again.",
+      "not_supported": "This is not a CM3-HM."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Profile",
+        "description": "Changes are applied to the last measurement right away.",
+        "data": {
+          "height": "Height",
+          "birthdate": "Date of birth",
+          "sex": "Sex",
+          "min_weight": "Accept weights from",
+          "max_weight": "Accept weights up to"
+        }
+      }
+    }
+  },
+  "selector": {
+    "sex": { "options": { "male": "Male", "female": "Female" } }
+  },
+  "entity": {
+    "sensor": {
+      "weight_kg": { "name": "Weight" },
+      "live_weight": { "name": "Live weight" },
+      "impedance": { "name": "Impedance" },
+      "heart_rate": { "name": "Heart rate" },
+      "bmi": { "name": "BMI" },
+      "body_fat_pct": { "name": "Body fat" },
+      "muscle_pct": { "name": "Muscle" },
+      "skeletal_muscle_pct": { "name": "Skeletal muscle" },
+      "subcutaneous_fat_pct": { "name": "Subcutaneous fat" },
+      "visceral_fat": { "name": "Visceral fat" },
+      "bone_mass_kg": { "name": "Bone mass" },
+      "water_pct": { "name": "Body water" },
+      "protein_pct": { "name": "Protein" },
+      "bmr_kcal": { "name": "Basal metabolic rate" },
+      "body_age": { "name": "Body age" },
+      "lean_mass_kg": { "name": "Lean body mass" },
+      "target_weight_kg": { "name": "Target weight" },
+      "obesity_degree_pct": { "name": "Obesity degree" },
+      "last_measurement": { "name": "Last measurement" }
+    }
+  }
+}
