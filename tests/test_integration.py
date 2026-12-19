@@ -1,7 +1,9 @@
 """End-to-end tests inside Home Assistant with simulated CM3-HM advertisements."""
 
-import time
 from datetime import timedelta
+import time
+
+import pytest
 
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
@@ -10,7 +12,7 @@ from habluetooth.central_manager import get_manager
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.setup import async_setup_component
 import homeassistant.util.dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -23,7 +25,7 @@ from custom_components.cm3hm.const import DOMAIN, EVENT_MEASUREMENT
 
 ADDR = "AA:BB:CC:DD:EE:FF"
 CID = 0xA0AC
-PROFILE = {"height": 170, "birthdate": "1990-01-01", "sex": "male"}
+PROFILE = {"height": 170, "birth_year": 1990, "birth_month": "1", "sex": "male"}
 
 
 def frame(value: int, typ: int) -> bytes:
@@ -59,9 +61,9 @@ def inject(hass: HomeAssistant, data: bytes) -> None:
     get_manager().scanner_adv_received(info(data))
 
 
-async def setup_entry(hass, options=PROFILE):
+async def setup_entry(hass, options=PROFILE, minor_version=2):
     await async_setup_component(hass, "bluetooth", {})
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDR,
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDR, minor_version=minor_version,
                             data={CONF_ADDRESS: ADDR}, options=options)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -96,10 +98,10 @@ async def test_full_measurement(hass: HomeAssistant) -> None:
 
 
 async def test_reference_values_age_30(hass: HomeAssistant) -> None:
-    """Birthdate chosen so the user is exactly 30 at measurement time."""
+    """Born in this month 30 years ago, so the user is exactly 30."""
     today = dt_util.now().date()
-    bd = today.replace(year=today.year - 30).isoformat()
-    await setup_entry(hass, {**PROFILE, "birthdate": bd})
+    await setup_entry(hass, {**PROFILE, "birth_year": today.year - 30,
+                             "birth_month": str(today.month)})
     inject(hass, weight(74800, True))
     inject(hass, frame((550 << 16) | 7, 0xA6))
     await hass.async_block_till_done()
@@ -191,3 +193,39 @@ async def test_user_flow_picks_discovered(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "user"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_ADDRESS: ADDR})
     assert result["step_id"] == "profile"
+
+
+def test_age_on() -> None:
+    from datetime import date
+    from custom_components.cm3hm import age_on
+    assert age_on(1990, "5", date(2026, 4, 30)) == 35
+    assert age_on(1990, "5", date(2026, 5, 1)) == 36
+    assert age_on(1990, None, date(2026, 6, 30)) == 35     # no month: 1 July
+    assert age_on(1990, None, date(2026, 7, 1)) == 36
+    assert age_on(None, "5", date(2026, 7, 1)) is None
+
+
+async def test_migrate_birthdate(hass: HomeAssistant) -> None:
+    """Entries from 1.0.0 stored a full date; it becomes year + month."""
+    entry = await setup_entry(
+        hass, {"height": 170, "birthdate": "1990-05-21", "sex": "male"}, minor_version=1)
+    assert entry.minor_version == 2
+    assert dict(entry.options) == {"height": 170, "birth_year": 1990,
+                                   "birth_month": "5", "sex": "male"}
+
+
+async def test_options_validation(hass: HomeAssistant) -> None:
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"height": 170, "birth_month": "3"})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"birth_year": "year_required"}
+    next_year = dt_util.now().year + 1
+    with pytest.raises(InvalidData):          # selector max is the current year
+        await hass.config_entries.options.async_configure(
+            result["flow_id"], {"height": 170, "birth_year": next_year})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"height": 170, "birth_year": 1985.0, "sex": "female"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == {"height": 170, "birth_year": 1985, "sex": "female"}

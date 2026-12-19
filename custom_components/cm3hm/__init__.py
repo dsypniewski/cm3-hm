@@ -24,6 +24,8 @@ from .cm3hm import (
     decode_manufacturer_data,
 )
 from .const import (
+    CONF_BIRTH_MONTH,
+    CONF_BIRTH_YEAR,
     CONF_BIRTHDATE,
     CONF_HEIGHT,
     CONF_MAX_WEIGHT,
@@ -41,11 +43,16 @@ PLATFORMS = [Platform.SENSOR]
 type CM3HMConfigEntry = ConfigEntry[CM3HMScale]
 
 
-def age_on(birthdate: str | None, day: date) -> int | None:
-    if not birthdate:
+def age_on(year: int | None, month: int | str | None, day: date) -> int | None:
+    """Age on `day`, counting the birthday as the 1st of the birth month.
+
+    Without a month, mid-year (1 July) is assumed, so the age is at most
+    half a year off.
+    """
+    if year is None:
         return None
-    b = date.fromisoformat(birthdate)
-    return day.year - b.year - ((day.month, day.day) < (b.month, b.day))
+    born = (int(month), 1) if month else (7, 1)
+    return day.year - int(year) - ((day.month, day.day) < born)
 
 
 class CM3HMScale:
@@ -83,7 +90,10 @@ class CM3HMScale:
         }
         height = opts.get(CONF_HEIGHT)
         if height:
-            age = age_on(opts.get(CONF_BIRTHDATE), date.fromtimestamp(m.timestamp))
+            age = age_on(
+                opts.get(CONF_BIRTH_YEAR), opts.get(CONF_BIRTH_MONTH),
+                date.fromtimestamp(m.timestamp),
+            )
             if age is not None and opts.get(CONF_SEX):
                 comp = body_composition(
                     m.weight_kg, int(height), opts[CONF_SEX] == SEX_MALE, age,
@@ -158,6 +168,20 @@ class CM3HMScale:
     @callback
     def async_shutdown(self) -> None:
         self._cancel()
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """1.1 stored a full birth date; 1.2 stores birth year and month."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        options = dict(entry.options)
+        if birthdate := options.pop(CONF_BIRTHDATE, None):
+            born = date.fromisoformat(birthdate)
+            options[CONF_BIRTH_YEAR] = born.year
+            options[CONF_BIRTH_MONTH] = str(born.month)
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: CM3HMConfigEntry) -> bool:

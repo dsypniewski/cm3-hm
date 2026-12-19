@@ -53,8 +53,10 @@ Copy `custom_components/cm3hm` to `<config>/custom_components/` and restart.
    integration manually: **Settings → Devices & services → Add integration → CM3-HM**.
 3. Enter the profile:
    * **Height** (cm) is required for BMI.
-   * **Birth date** and **sex** are required for body composition. Age is computed on
-     each measurement day.
+   * **Year of birth** and **sex** are required for body composition. **Month of birth**
+     is optional. Age is computed on each measurement day, counting the birthday as the
+     1st of the month (mid-year if no month is set), so it is never more than a month off
+     (half a year without a month).
    * **Min/Max weight** (optional) sets the range of weights this profile accepts. A
      measurement outside the range does not update the sensors.
 

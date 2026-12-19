@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -22,7 +23,8 @@ from homeassistant.helpers import selector
 
 from .cm3hm import decode_manufacturer_data
 from .const import (
-    CONF_BIRTHDATE,
+    CONF_BIRTH_MONTH,
+    CONF_BIRTH_YEAR,
     CONF_HEIGHT,
     CONF_MAX_WEIGHT,
     CONF_MIN_WEIGHT,
@@ -43,6 +45,29 @@ def is_cm3hm(info: BluetoothServiceInfoBleak) -> bool:
     ) and info.name in ("", None, info.address, DEVICE_NAME)
 
 
+MONTHS = [str(m) for m in range(1, 13)]
+
+
+def clean_profile(user_input: dict[str, Any]) -> dict[str, Any]:
+    """Store the birth year as an int and drop empty fields."""
+    out = {k: v for k, v in user_input.items() if v not in (None, "")}
+    if CONF_BIRTH_YEAR in out:
+        out[CONF_BIRTH_YEAR] = int(out[CONF_BIRTH_YEAR])
+    return out
+
+
+def validate_profile(user_input: dict[str, Any]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    year, month = user_input.get(CONF_BIRTH_YEAR), user_input.get(CONF_BIRTH_MONTH)
+    if month and year is None:
+        errors[CONF_BIRTH_YEAR] = "year_required"
+    elif year is not None:
+        today = date.today()
+        if (year, int(month or 1)) > (today.year, today.month):
+            errors[CONF_BIRTH_MONTH if month else CONF_BIRTH_YEAR] = "in_future"
+    return errors
+
+
 def profile_schema(defaults: dict[str, Any]) -> vol.Schema:
     def opt(key: str) -> vol.Optional:
         if defaults.get(key) is not None:
@@ -61,7 +86,18 @@ def profile_schema(defaults: dict[str, Any]) -> vol.Schema:
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
-            opt(CONF_BIRTHDATE): selector.DateSelector(),
+            opt(CONF_BIRTH_YEAR): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1900, max=date.today().year, step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            opt(CONF_BIRTH_MONTH): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=MONTHS, translation_key="month",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             opt(CONF_SEX): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[SEX_MALE, SEX_FEMALE], translation_key="sex"
@@ -75,6 +111,7 @@ def profile_schema(defaults: dict[str, Any]) -> vol.Schema:
 
 class CM3HMConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         self._address: str | None = None
@@ -114,16 +151,20 @@ class CM3HMConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_profile(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                title=f"{DEVICE_NAME} {self._address}",
-                data={CONF_ADDRESS: self._address},
-                options=user_input,
-            )
+            profile = clean_profile(user_input)
+            if not (errors := validate_profile(profile)):
+                return self.async_create_entry(
+                    title=f"{DEVICE_NAME} {self._address}",
+                    data={CONF_ADDRESS: self._address},
+                    options=profile,
+                )
         return self.async_show_form(
             step_id="profile",
-            data_schema=profile_schema({}),
+            data_schema=profile_schema(user_input or {}),
             description_placeholders={"address": self._address or ""},
+            errors=errors,
         )
 
     @staticmethod
@@ -136,8 +177,13 @@ class CM3HMOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            profile = clean_profile(user_input)
+            if not (errors := validate_profile(profile)):
+                return self.async_create_entry(data=profile)
         return self.async_show_form(
-            step_id="init", data_schema=profile_schema(dict(self.config_entry.options))
+            step_id="init",
+            data_schema=profile_schema(user_input or dict(self.config_entry.options)),
+            errors=errors,
         )
