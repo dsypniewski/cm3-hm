@@ -106,13 +106,12 @@ payload is XORed with the key and has a 5-bit checksum and a frame type:
 
 `cm3hm.py` has no Home Assistant dependencies. It holds the decoder and a port of the
 WLA07 body composition algorithm, which was checked against the native library from the
-vendor app. The port matched on several thousand test cases with no differences. The same
-code is in the standalone `cm3hm_scale.py` script.
+vendor app on over 30,000 inputs (ages 5–80). All values match, except that body water
+is 0.1 % off in about 1 case in 10,000. Target weight is identical at every height from
+50 to 250 cm. The same code is in the standalone `cm3hm_scale.py` script.
 
 ## Limitations
 
-* **Adults only**: the app uses a different standard-weight table for people under 18,
-  and that table is not ported. Target weight and obesity degree are only correct for adults.
 * Only the CM3-HM (broadcast scale, WLA07) was tested. Other ICOMON broadcast scales may
   decode, but they could use other body composition algorithms.
 * Body composition values are estimates from bioimpedance, the same values the app shows. They are

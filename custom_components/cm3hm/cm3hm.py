@@ -8,11 +8,12 @@ Pure Python, no Home Assistant or Bluetooth imports.
 * Body composition: ICBodyFatAlgorithmWLA07 + post-processing of
   ICBodyFatAlgorithm::calc (libICBodyFatAlgorithms.so), float32 arithmetic
   included. Verified against the original arm64 library in an emulator
-  (7,200 inputs, no differences).
+  (over 30,000 inputs; body water is 0.1 % off in about 1 case in 10,000).
 """
 
 from __future__ import annotations
 
+from bisect import bisect_left
 import struct
 from dataclasses import dataclass
 from typing import Optional
@@ -185,6 +186,35 @@ class _WLA07:
         return 32.0 if f2 >= 32.0 else (5.0 if f2 <= 5.0 else f2)
 
 
+# Standard BMI under 18 (ICAlgCommon::getStandardBMI): (tallest height in cm, BMI).
+# The SDK uses the same values for both sexes and every age below 18; taller than the
+# last row means 22.0. Generated from the native function at every height 0-300 cm.
+_CHILD_STD_BMI = (
+    (85, 23.4), (86, 22.7), (87, 22.0), (88, 21.3), (89, 20.7), (90, 20.2), (91, 19.6),
+    (92, 19.2), (93, 18.7), (95, 18.3), (96, 17.7), (97, 17.3), (98, 17.0), (99, 16.8),
+    (100, 16.5), (101, 16.3), (102, 16.2), (103, 16.1), (104, 15.9), (105, 15.7),
+    (106, 15.6), (108, 15.5), (110, 15.4), (116, 15.5), (118, 15.6), (120, 15.7),
+    (121, 15.8), (123, 15.9), (124, 16.1), (125, 16.2), (126, 16.3), (127, 16.4),
+    (128, 16.5), (129, 16.6), (130, 16.8), (131, 16.9), (132, 17.0), (133, 17.1),
+    (134, 17.3), (135, 17.5), (136, 17.6), (137, 17.7), (138, 17.9), (139, 18.0),
+    (140, 18.2), (141, 18.3), (142, 18.5), (143, 18.6), (144, 18.7), (145, 18.9),
+    (146, 19.1), (147, 19.2), (148, 19.4), (149, 19.5), (150, 19.6), (151, 19.8),
+    (152, 19.9), (153, 20.1), (154, 20.2), (155, 20.3), (156, 20.4), (157, 20.6),
+    (158, 20.7), (159, 20.8), (160, 20.9), (161, 21.0), (162, 21.1), (163, 21.2),
+    (164, 21.3), (165, 21.4), (166, 21.5), (167, 21.6), (168, 21.7), (169, 21.8),
+    (171, 21.9),
+)
+_CHILD_LIMITS = [h for h, _ in _CHILD_STD_BMI]
+
+
+def standard_bmi(height_cm: int, age: int, male: bool) -> float:
+    """BMI the SDK's target weight is based on (float32, as the SDK returns it)."""
+    if age >= 18:
+        return 22.0 if male else 21.0
+    i = bisect_left(_CHILD_LIMITS, int(height_cm))
+    return f32(_CHILD_STD_BMI[i][1]) if i < len(_CHILD_STD_BMI) else 22.0
+
+
 def body_composition(weight_kg: float, height_cm: int, male: bool, age: int,
                      impedance: float) -> dict:
     """Same values the vendor app takes from ICBodyFatAlgorithms.calc (WLA07)."""
@@ -193,10 +223,10 @@ def body_composition(weight_kg: float, height_cm: int, male: bool, age: int,
     bmi = f32((w10 * 1000.0) / (h * h))
     bmi = 185.5 if bmi >= 185.5 else max(bmi, 4.0)
     out = {"bmi": _round1(bmi * 100.0)}
-    if age >= 18:     # minors use a height table in the SDK; not reproduced here
-        std_w = _round_frac1(f32(f32(h / 100.0) * f32(h / 100.0) * (22.0 if male else 21.0)))
-        out["target_weight_kg"] = std_w
-        out["obesity_degree_pct"] = int(_round_frac1(weight_kg / std_w * 100.0))
+    hm = f32(h / 100.0)
+    std_w = _round_frac1(f32(f32(hm * hm) * standard_bmi(h, age, male)))
+    out["target_weight_kg"] = std_w
+    out["obesity_degree_pct"] = int(_round_frac1(weight_kg / std_w * 100.0))
     if f32(impedance) < 10.0:
         return out
 
